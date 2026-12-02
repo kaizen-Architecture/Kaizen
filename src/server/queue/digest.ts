@@ -144,20 +144,26 @@ export async function processNotificationDigest(): Promise<{ sent: boolean; coun
   }
 }
 
-export const notificationDigestWorker = new Worker(
-  DIGEST_QUEUE_NAME,
-  async (job: Job) => {
-    logger.info(`[Notification Digest Worker] Running digest job ${job.id}`);
-    await processNotificationDigest();
-  },
-  {
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
+let notificationDigestWorkerInstance: Worker | null = null;
+
+export const startNotificationDigestWorker = (): Worker => {
+  if (notificationDigestWorkerInstance) return notificationDigestWorkerInstance;
+  notificationDigestWorkerInstance = new Worker(
+    DIGEST_QUEUE_NAME,
+    async (job: Job) => {
+      logger.info(`[Notification Digest Worker] Running digest job ${job.id}`);
+      await processNotificationDigest();
     },
-    concurrency: 1,
-  },
-);
+    {
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+      },
+      concurrency: 1,
+    },
+  );
+  return notificationDigestWorkerInstance;
+};
 
 /**
  * Schedule or re-schedule the digest queue based on settings

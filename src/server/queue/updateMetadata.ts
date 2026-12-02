@@ -8,29 +8,35 @@ export interface IUpdateMetadataWorkerData {
   mangaTitle: string;
 }
 
-export const updateMetadataWorker = new Worker(
-  'updateMetadataQueue',
-  async (job: Job) => {
-    const { libraryPath, mangaTitle }: IUpdateMetadataWorkerData = job.data;
-    try {
-      await updateExistingMangaMetadata(libraryPath, mangaTitle);
-      await refreshMetadata(mangaTitle);
-      await job.updateProgress(100);
-    } catch (err) {
-      await job.log(`${err}`);
-      throw err;
-    }
-  },
-  {
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
+let updateMetadataWorkerInstance: Worker | null = null;
+
+export const startUpdateMetadataWorker = (): Worker => {
+  if (updateMetadataWorkerInstance) return updateMetadataWorkerInstance;
+  updateMetadataWorkerInstance = new Worker(
+    'updateMetadataQueue',
+    async (job: Job) => {
+      const { libraryPath, mangaTitle }: IUpdateMetadataWorkerData = job.data;
+      try {
+        await updateExistingMangaMetadata(libraryPath, mangaTitle);
+        await refreshMetadata(mangaTitle);
+        await job.updateProgress(100);
+      } catch (err) {
+        await job.log(`${err}`);
+        throw err;
+      }
     },
-    concurrency: 5,
-    lockDuration: 1000 * 60 * 5,
-    lockRenewTime: 1000 * 15,
-  },
-);
+    {
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+      },
+      concurrency: 5,
+      lockDuration: 1000 * 60 * 5,
+      lockRenewTime: 1000 * 15,
+    },
+  );
+  return updateMetadataWorkerInstance;
+};
 
 export const updateMetadataQueue = new Queue('updateMetadataQueue', {
   connection: {

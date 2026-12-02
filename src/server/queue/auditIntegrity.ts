@@ -23,9 +23,13 @@ export const auditIntegrityQueue = new Queue('auditIntegrityQueue', {
   },
 });
 
-export const auditIntegrityWorker = new Worker(
-  'auditIntegrityQueue',
-  async (job: Job) => {
+let auditIntegrityWorkerInstance: Worker | null = null;
+
+export const startAuditIntegrityWorker = (): Worker => {
+  if (auditIntegrityWorkerInstance) return auditIntegrityWorkerInstance;
+  auditIntegrityWorkerInstance = new Worker(
+    'auditIntegrityQueue',
+    async (job: Job) => {
     const { mangaId } = (job.data as IAuditMangaJobData) || {};
 
     // If no mangaId is specified, this is a global library audit request: enqueue each manga sequentially
@@ -127,16 +131,18 @@ export const auditIntegrityWorker = new Worker(
     await job.updateProgress(100);
     return { audited: auditedCount, purged: purgedChapterIds.length };
   },
-  {
-    concurrency: 1, // Single concurrency ensures strictly bounded CPU footprint
-    lockDuration: 1000 * 60 * 15,
-    lockRenewTime: 1000 * 30,
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
-    },
-  }
-);
+    {
+      concurrency: 1, // Single concurrency ensures strictly bounded CPU footprint
+      lockDuration: 1000 * 60 * 15,
+      lockRenewTime: 1000 * 30,
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+      },
+    }
+  );
+  return auditIntegrityWorkerInstance;
+};
 
 /**
  * Registers the recurring schedule for chapter integrity audits based on admin settings.

@@ -27,9 +27,16 @@ export interface IDownloadWorkerData {
   sourceTitle?: string;
 }
 
-export const downloadWorker = new Worker(
-  'downloadQueue',
-  async (job: Job) => {
+export const getDownloadWorker = (): Worker | null => {
+  return (global as any).__kaizenDownloadWorker || null;
+};
+
+export const startDownloadWorker = (): Worker => {
+  const existing = getDownloadWorker();
+  if (existing) return existing;
+  const worker = new Worker(
+    'downloadQueue',
+    async (job: Job) => {
     const { chapterIndex, mangaId, source, sourceTitle }: IDownloadWorkerData = job.data;
     let filePath;
     try {
@@ -418,16 +425,19 @@ export const downloadWorker = new Worker(
       throw err;
     }
   },
-  {
-    concurrency: 5,
-    lockDuration: 1000 * 60 * 10,
-    lockRenewTime: 1000 * 15,
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
+    {
+      concurrency: 5,
+      lockDuration: 1000 * 60 * 10,
+      lockRenewTime: 1000 * 15,
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+      },
     },
-  },
-);
+  );
+  (global as any).__kaizenDownloadWorker = worker;
+  return worker;
+};
 
 export const downloadQueue = new Queue('downloadQueue', {
   connection: {
@@ -435,6 +445,8 @@ export const downloadQueue = new Queue('downloadQueue', {
     port: parseInt(process.env.REDIS_PORT || '6379', 10),
   },
   defaultJobOptions: {
+    removeOnComplete: 200,
+    removeOnFail: 500,
     attempts: 3,
     backoff: {
       type: 'fixed',

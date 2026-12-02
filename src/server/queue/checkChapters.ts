@@ -291,31 +291,37 @@ export const checkChaptersQueue = new Queue('checkChaptersQueue', {
   },
 });
 
-export const checkChaptersWorker = new Worker(
-  'checkChaptersQueue',
-  async (job: Job) => {
-    const { mangaId } = job.data;
-    const mangaInDb = await prisma.manga.findUnique({
-      include: { library: true, sources: true },
-      where: { id: mangaId },
-    });
-    if (!mangaInDb) {
-      logger.warn(`[checkChaptersWorker] Manga ${mangaId} no longer exists. Skipping check.`);
-      return;
-    }
-    await checkChapters(mangaInDb as MangaForCheck);
-    await job.updateProgress(100);
-  },
-  {
-    concurrency: 5,
-    lockDuration: 1000 * 60 * 5,
-    lockRenewTime: 1000 * 15,
-    connection: {
-      host: process.env.REDIS_HOST,
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
+let checkChaptersWorkerInstance: Worker | null = null;
+
+export const startCheckChaptersWorker = (): Worker => {
+  if (checkChaptersWorkerInstance) return checkChaptersWorkerInstance;
+  checkChaptersWorkerInstance = new Worker(
+    'checkChaptersQueue',
+    async (job: Job) => {
+      const { mangaId } = job.data;
+      const mangaInDb = await prisma.manga.findUnique({
+        include: { library: true, sources: true },
+        where: { id: mangaId },
+      });
+      if (!mangaInDb) {
+        logger.warn(`[checkChaptersWorker] Manga ${mangaId} no longer exists. Skipping check.`);
+        return;
+      }
+      await checkChapters(mangaInDb as MangaForCheck);
+      await job.updateProgress(100);
     },
-  },
-);
+    {
+      concurrency: 5,
+      lockDuration: 1000 * 60 * 5,
+      lockRenewTime: 1000 * 15,
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+      },
+    },
+  );
+  return checkChaptersWorkerInstance;
+};
 
 export const getJobIdFromTitle = (title: string) => `check_${sanitizer(title)}_chapters`;
 
