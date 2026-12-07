@@ -4,19 +4,20 @@ import { logger } from '../../utils/logging';
 import { getCachedSettings } from '../utils/settings-cache';
 import { getNotificationI18n } from '../utils/notifications/i18n';
 import { dispatchNotification } from '../utils/notifications';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 export const DIGEST_QUEUE_NAME = 'notificationDigestQueue';
 
-export const notificationDigestQueue = new Queue(DIGEST_QUEUE_NAME, {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    removeOnFail: 100,
-  },
-});
+export const notificationDigestQueue = attachQueueErrorHandlers(
+  new Queue(DIGEST_QUEUE_NAME, {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      removeOnFail: 100,
+    },
+  }),
+  'notificationDigestQueue',
+);
 
 /**
  * Format an array of chapter indexes into concise ranges (e.g. "1-5, 8, 10-12")
@@ -155,13 +156,11 @@ export const startNotificationDigestWorker = (): Worker => {
       await processNotificationDigest();
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 1,
     },
   );
+  attachQueueErrorHandlers(notificationDigestWorkerInstance, 'notificationDigestWorker');
   return notificationDigestWorkerInstance;
 };
 

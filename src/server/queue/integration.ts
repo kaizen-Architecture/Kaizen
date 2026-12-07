@@ -1,5 +1,6 @@
 import { Job, Queue, Worker } from 'bullmq';
 import { scanLibrary } from '../utils/integration';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 let integrationWorkerInstance: Worker | null = null;
 
@@ -17,10 +18,7 @@ export const startIntegrationWorker = (): Worker => {
       }
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 1,
       lockDuration: 1000 * 60 * 5,
       lockRenewTime: 1000 * 15,
@@ -30,20 +28,21 @@ export const startIntegrationWorker = (): Worker => {
       },
     },
   );
+  attachQueueErrorHandlers(integrationWorkerInstance, 'integrationWorker');
   return integrationWorkerInstance;
 };
 
-export const integrationQueue = new Queue('integrationQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    attempts: 20,
-    backoff: {
-      type: 'fixed',
-      delay: 1000 * 60 * 2,
+export const integrationQueue = attachQueueErrorHandlers(
+  new Queue('integrationQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      attempts: 20,
+      backoff: {
+        type: 'fixed',
+        delay: 1000 * 60 * 2,
+      },
     },
-  },
-});
+  }),
+  'integrationQueue',
+);

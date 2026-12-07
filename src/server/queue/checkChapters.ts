@@ -14,6 +14,7 @@ import {
   normalizeShiftedChaptersInDir,
 } from '../utils/mangal';
 import { downloadQueue } from './download';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 const mangaWithLibraryAndMetadata = Prisma.validator<Prisma.MangaArgs>()({
   include: { library: true, metadata: true, sources: true },
@@ -284,41 +285,41 @@ const checkChapters = async (manga: MangaForCheck) => {
   );
 };
 
-export const checkChaptersQueue = new Queue('checkChaptersQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-});
+export const checkChaptersQueue = attachQueueErrorHandlers(
+  new Queue('checkChaptersQueue', {
+    connection: getRedisConnectionOptions(),
+  }),
+  'checkChaptersQueue',
+);
 
 let checkChaptersWorkerInstance: Worker | null = null;
 
 export const startCheckChaptersWorker = (): Worker => {
   if (checkChaptersWorkerInstance) return checkChaptersWorkerInstance;
-  checkChaptersWorkerInstance = new Worker(
-    'checkChaptersQueue',
-    async (job: Job) => {
-      const { mangaId } = job.data;
-      const mangaInDb = await prisma.manga.findUnique({
-        include: { library: true, sources: true },
-        where: { id: mangaId },
-      });
-      if (!mangaInDb) {
-        logger.warn(`[checkChaptersWorker] Manga ${mangaId} no longer exists. Skipping check.`);
-        return;
-      }
-      await checkChapters(mangaInDb as MangaForCheck);
-      await job.updateProgress(100);
-    },
-    {
-      concurrency: 5,
-      lockDuration: 1000 * 60 * 5,
-      lockRenewTime: 1000 * 15,
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
+  checkChaptersWorkerInstance = attachQueueErrorHandlers(
+    new Worker(
+      'checkChaptersQueue',
+      async (job: Job) => {
+        const { mangaId } = job.data;
+        const mangaInDb = await prisma.manga.findUnique({
+          include: { library: true, sources: true },
+          where: { id: mangaId },
+        });
+        if (!mangaInDb) {
+          logger.warn(`[checkChaptersWorker] Manga ${mangaId} no longer exists. Skipping check.`);
+          return;
+        }
+        await checkChapters(mangaInDb as MangaForCheck);
+        await job.updateProgress(100);
       },
-    },
+      {
+        concurrency: 5,
+        lockDuration: 1000 * 60 * 5,
+        lockRenewTime: 1000 * 15,
+        connection: getRedisConnectionOptions(),
+      },
+    ),
+    'checkChaptersWorker',
   );
   return checkChaptersWorkerInstance;
 };

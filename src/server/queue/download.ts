@@ -14,6 +14,7 @@ import {
 import { integrationQueue } from './integration';
 import { notificationQueue } from './notify';
 import { dispatchNotification } from '../utils/notifications';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 const mangaWithChaptersAndLibrary = Prisma.validator<Prisma.MangaArgs>()({
   include: { chapters: true, library: true },
@@ -429,31 +430,29 @@ export const startDownloadWorker = (): Worker => {
       concurrency: 5,
       lockDuration: 1000 * 60 * 10,
       lockRenewTime: 1000 * 15,
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
     },
   );
+  attachQueueErrorHandlers(worker, 'downloadWorker');
   (global as any).__kaizenDownloadWorker = worker;
   return worker;
 };
 
-export const downloadQueue = new Queue('downloadQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: 200,
-    removeOnFail: 500,
-    attempts: 3,
-    backoff: {
-      type: 'fixed',
-      delay: 1000 * 60 * 2,
+export const downloadQueue = attachQueueErrorHandlers(
+  new Queue('downloadQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: 200,
+      removeOnFail: 500,
+      attempts: 3,
+      backoff: {
+        type: 'fixed',
+        delay: 1000 * 60 * 2,
+      },
     },
-  },
-});
+  }),
+  'downloadQueue',
+);
 
 export const removeDownloadJobs = async (manga: MangaWithChaptersAndLibrary) => {
   await Promise.all(

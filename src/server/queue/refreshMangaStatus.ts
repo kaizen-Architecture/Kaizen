@@ -3,6 +3,7 @@ import { prisma } from '../db/client';
 import { logger } from '../../utils/logging';
 import { checkMangaStatusLightweight } from '../utils/lightweight-status';
 import { syncAllSources } from '../utils/sources';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 let refreshMangaStatusWorkerInstance: Worker | null = null;
 
@@ -72,30 +73,28 @@ export const startRefreshMangaStatusWorker = (): Worker => {
       }
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 1,
     },
   );
+  attachQueueErrorHandlers(refreshMangaStatusWorkerInstance, 'refreshMangaStatusWorker');
   return refreshMangaStatusWorkerInstance;
 };
 
-export const refreshMangaStatusQueue = new Queue('refreshMangaStatusQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    attempts: 3,
-    backoff: {
-      type: 'fixed',
-      delay: 1000 * 60,
+export const refreshMangaStatusQueue = attachQueueErrorHandlers(
+  new Queue('refreshMangaStatusQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      attempts: 3,
+      backoff: {
+        type: 'fixed',
+        delay: 1000 * 60,
+      },
     },
-  },
-});
+  }),
+  'refreshMangaStatusQueue',
+);
 
 export const scheduleMangaStatusRefresh = async () => {
   try {

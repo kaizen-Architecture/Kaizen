@@ -2,6 +2,7 @@ import { Job, Queue, Worker } from 'bullmq';
 import { refreshMetadata } from '../utils/integration';
 
 import { getMangaPath, updateExistingMangaMetadata } from '../utils/mangal';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 export interface IUpdateMetadataWorkerData {
   libraryPath: string;
@@ -26,32 +27,30 @@ export const startUpdateMetadataWorker = (): Worker => {
       }
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 5,
       lockDuration: 1000 * 60 * 5,
       lockRenewTime: 1000 * 15,
     },
   );
+  attachQueueErrorHandlers(updateMetadataWorkerInstance, 'updateMetadataWorker');
   return updateMetadataWorkerInstance;
 };
 
-export const updateMetadataQueue = new Queue('updateMetadataQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    attempts: 10,
-    backoff: {
-      type: 'fixed',
-      delay: 1000 * 60 * 2,
+export const updateMetadataQueue = attachQueueErrorHandlers(
+  new Queue('updateMetadataQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      attempts: 10,
+      backoff: {
+        type: 'fixed',
+        delay: 1000 * 60 * 2,
+      },
     },
-  },
-});
+  }),
+  'updateMetadataQueue',
+);
 
 export const scheduleUpdateMetadata = async (libraryPath: string, mangaTitle: string) => {
   await updateMetadataQueue.add(getMangaPath(libraryPath, mangaTitle), {

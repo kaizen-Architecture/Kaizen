@@ -5,6 +5,7 @@ import { sanitizer } from '../../utils';
 import { prisma } from '../db/client';
 import { getOutOfSyncChapters } from '../utils/mangal';
 import { syncDbWithFiles } from './checkChapters';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 export interface ICheckOutOfSyncChaptersWorkerData {
   mangaId: number;
@@ -59,22 +60,20 @@ export const startCheckOutOfSyncChaptersWorker = (): Worker => {
       }
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 1,
     },
   );
+  attachQueueErrorHandlers(checkOutOfSyncChaptersWorkerInstance, 'checkOutOfSyncChaptersWorker');
   return checkOutOfSyncChaptersWorkerInstance;
 };
 
-export const checkOutOfSyncChaptersQueue = new Queue('checkOutOfSyncChaptersQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-  },
-});
+export const checkOutOfSyncChaptersQueue = attachQueueErrorHandlers(
+  new Queue('checkOutOfSyncChaptersQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+    },
+  }),
+  'checkOutOfSyncChaptersQueue',
+);

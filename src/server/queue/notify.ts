@@ -1,5 +1,6 @@
 import { Job, Queue, Worker } from 'bullmq';
 import { sendNotification } from '../utils/notification';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 
 export interface INotificationWorkerData {
   chapterIndex: number;
@@ -30,10 +31,7 @@ export const startNotificationWorker = (): Worker => {
       }
     },
     {
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
       concurrency: 30,
       limiter: {
         max: 30,
@@ -41,20 +39,21 @@ export const startNotificationWorker = (): Worker => {
       },
     },
   );
+  attachQueueErrorHandlers(notificationWorkerInstance, 'notificationWorker');
   return notificationWorkerInstance;
 };
 
-export const notificationQueue = new Queue('notificationQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    attempts: 20,
-    backoff: {
-      type: 'fixed',
-      delay: 1000 * 60 * 2,
+export const notificationQueue = attachQueueErrorHandlers(
+  new Queue('notificationQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      attempts: 20,
+      backoff: {
+        type: 'fixed',
+        delay: 1000 * 60 * 2,
+      },
     },
-  },
-});
+  }),
+  'notificationQueue',
+);

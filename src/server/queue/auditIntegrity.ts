@@ -6,22 +6,23 @@ import { logger } from '../../utils/logging';
 import { prisma } from '../db/client';
 import { validateCbzIntegrity } from '../utils/chapterIntegrity';
 import { checkChaptersQueue } from './checkChapters';
+import { attachQueueErrorHandlers, getRedisConnectionOptions } from './redis';
 import { nanoid } from 'nanoid';
 
 export interface IAuditMangaJobData {
   mangaId?: number;
 }
 
-export const auditIntegrityQueue = new Queue('auditIntegrityQueue', {
-  connection: {
-    host: process.env.REDIS_HOST,
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-  },
-  defaultJobOptions: {
-    removeOnComplete: true,
-    removeOnFail: 100,
-  },
-});
+export const auditIntegrityQueue = attachQueueErrorHandlers(
+  new Queue('auditIntegrityQueue', {
+    connection: getRedisConnectionOptions(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      removeOnFail: 100,
+    },
+  }),
+  'auditIntegrityQueue',
+);
 
 let auditIntegrityWorkerInstance: Worker | null = null;
 
@@ -135,12 +136,10 @@ export const startAuditIntegrityWorker = (): Worker => {
       concurrency: 1, // Single concurrency ensures strictly bounded CPU footprint
       lockDuration: 1000 * 60 * 15,
       lockRenewTime: 1000 * 30,
-      connection: {
-        host: process.env.REDIS_HOST,
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      },
+      connection: getRedisConnectionOptions(),
     }
   );
+  attachQueueErrorHandlers(auditIntegrityWorkerInstance, 'auditIntegrityWorker');
   return auditIntegrityWorkerInstance;
 };
 
