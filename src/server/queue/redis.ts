@@ -15,25 +15,28 @@ export const getRedisConnectionOptions = (): ConnectionOptions => ({
   retryStrategy: (times: number) => Math.min(times * 500, 10000),
 });
 
+const logBullMqError = (label: string, err: Error): void => {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EPIPE') {
+    logger.warn(`[BullMQ:${label}] Transient Redis connection error (${code}): ${err.message}`);
+  } else {
+    logger.error(`[BullMQ:${label}] Redis/BullMQ error: ${err.message}`);
+  }
+};
+
 /**
  * Attach deterministic error and stall handlers to BullMQ Queue/Worker instances
  * so transient Redis socket resets (ECONNRESET) are logged with context instead of
  * emitting raw unhandled error stack traces.
  */
 export const attachQueueErrorHandlers = <T extends Queue | Worker>(instance: T, label: string): T => {
-  instance.on('error', (err: Error) => {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EPIPE') {
-      logger.warn(`[BullMQ:${label}] Transient Redis connection error (${code}): ${err.message}`);
-    } else {
-      logger.error(`[BullMQ:${label}] Redis/BullMQ error: ${err.message}`);
-    }
-  });
-
   if (instance instanceof Worker) {
+    instance.on('error', (err: Error) => logBullMqError(label, err));
     instance.on('stalled', (jobId: string) => {
       logger.warn(`[BullMQ:${label}] Job ${jobId} stalled and will be re-evaluated.`);
     });
+  } else {
+    instance.on('error', (err: Error) => logBullMqError(label, err));
   }
 
   return instance;
