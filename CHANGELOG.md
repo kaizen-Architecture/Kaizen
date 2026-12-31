@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/kaizen-Architecture/Kaizen/compare/kaizen-manga-downloader-v2.1.0...kaizen-manga-downloader-v2.2.0) (2026-12-31)
+
+
+### Features
+
+* **api:** add async per-manga Better Source Advisor with live per-source progress ([#59](https://github.com/kaizen-Architecture/Kaizen/issues/59)) ([e4a927a](https://github.com/kaizen-Architecture/Kaizen/commit/e4a927ae8a5753feb8724a3745f8b9b716f59184)), closes [#58](https://github.com/kaizen-Architecture/Kaizen/issues/58)
+
+
+### Bug Fixes
+
+* **db:** raise prisma connect_timeout default to 30s to absorb storage stalls ([bb74746](https://github.com/kaizen-Architecture/Kaizen/commit/bb74746ecb6edf3f9951bdaed53360fbd4f48a57))
+* **queue:** add Redis keepalive and BullMQ error handlers ([a770675](https://github.com/kaizen-Architecture/Kaizen/commit/a770675ab11348ad43f46c82f159bb0cb16c13e0))
+* **queue:** narrow Queue and Worker types in error handler helper ([f2acb90](https://github.com/kaizen-Architecture/Kaizen/commit/f2acb90285d69c1f61b0934d36212ab2d00ead53))
+* **startup,queue:** bind HTTP server before starting BullMQ workers and use async CBZ header validation ([7b433a7](https://github.com/kaizen-Architecture/Kaizen/commit/7b433a74543d784b6b4ec048d526068f096726d1))
+
 ## [2.1.0](https://github.com/kaizen-Architecture/Kaizen/compare/kaizen-manga-downloader-v2.0.1...kaizen-manga-downloader-v2.1.0) (2026-11-23)
 
 
