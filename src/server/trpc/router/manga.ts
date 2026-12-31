@@ -8,7 +8,7 @@ import { isCronValid, sanitizer } from '../../../utils';
 import { logger } from '../../../utils/logging';
 import { checkChaptersQueue, removeJob, schedule, syncDbWithFiles } from '../../queue/checkChapters';
 import { checkOutOfSyncChaptersQueue } from '../../queue/checkOutOfSyncChapters';
-import { downloadQueue, downloadWorker, removeDownloadJobs } from '../../queue/download';
+import { downloadQueue, getDownloadWorker, removeDownloadJobs } from '../../queue/download';
 import { fixOutOfSyncChaptersQueue } from '../../queue/fixOutOfSyncChapters';
 import { scheduleUpdateMetadata } from '../../queue/updateMetadata';
 import { triggerStatusAuditNow } from '../../queue/refreshMangaStatus';
@@ -590,29 +590,39 @@ export const mangaRouter = t.router({
     )
     .mutation(async ({ input, ctx }) => {
       const { id, shouldRemoveFiles } = input;
-      await downloadWorker.pause(true);
-      const removed = await ctx.prisma.manga.delete({
-        include: {
-          library: true,
-          chapters: true,
-        },
-        where: {
-          id,
-        },
-      });
-      await ctx.prisma.metadata.delete({
-        where: {
-          id: removed.metadataId,
-        },
-      });
-      await removeJob(removed.title);
-      await removeDownloadJobs(removed);
-      if (shouldRemoveFiles === true) {
-        const mangaPath = path.resolve(removed.library.path, sanitizer(removed.title));
-        await removeManga(mangaPath);
-        await scanLibrary();
+      const activeDownloadWorker = getDownloadWorker();
+      await downloadQueue.pause();
+      if (activeDownloadWorker) {
+        await activeDownloadWorker.pause(true);
       }
-      downloadWorker.resume();
+      try {
+        const removed = await ctx.prisma.manga.delete({
+          include: {
+            library: true,
+            chapters: true,
+          },
+          where: {
+            id,
+          },
+        });
+        await ctx.prisma.metadata.delete({
+          where: {
+            id: removed.metadataId,
+          },
+        });
+        await removeJob(removed.title);
+        await removeDownloadJobs(removed);
+        if (shouldRemoveFiles === true) {
+          const mangaPath = path.resolve(removed.library.path, sanitizer(removed.title));
+          await removeManga(mangaPath);
+          await scanLibrary();
+        }
+      } finally {
+        await downloadQueue.resume();
+        if (activeDownloadWorker) {
+          activeDownloadWorker.resume();
+        }
+      }
     }),
   add: t.procedure
     .input(
@@ -893,8 +903,11 @@ export const mangaRouter = t.router({
         },
       },
     });
-    const bullCompleted = await downloadQueue.getCompletedCount();
-    const completedCount = bullCompleted > 0 ? bullCompleted : await ctx.prisma.chapter.count();
+    const [bullCompleted, dbChapterCount] = await Promise.all([
+      downloadQueue.getCompletedCount(),
+      ctx.prisma.chapter.count(),
+    ]);
+    const completedCount = Math.max(bullCompleted, dbChapterCount);
 
     return {
       active: await downloadQueue.getActiveCount(),

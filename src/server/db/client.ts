@@ -22,6 +22,9 @@ const getDatabaseUrl = () => {
           if (config.poolTimeout) {
             urlObj.searchParams.set('pool_timeout', String(config.poolTimeout));
           }
+          if (config.connectTimeout) {
+            urlObj.searchParams.set('connect_timeout', String(config.connectTimeout));
+          }
           return urlObj.toString();
         } catch (err) {
           // If connectionString is a simple relative path or not a standard URL, append query manually
@@ -31,6 +34,9 @@ const getDatabaseUrl = () => {
           }
           if (config.poolTimeout) {
             query += `${query ? '&' : ''}pool_timeout=${config.poolTimeout}`;
+          }
+          if (config.connectTimeout) {
+            query += `${query ? '&' : ''}connect_timeout=${config.connectTimeout}`;
           }
           if (query) {
             url += (url.includes('?') ? '&' : '?') + query;
@@ -54,6 +60,12 @@ const ensurePoolParams = (rawUrl?: string): string | undefined => {
     }
     if (!u.searchParams.has('pool_timeout')) {
       u.searchParams.set('pool_timeout', '30');
+    }
+    // Prisma's default connect_timeout is 5s. When the NAS storage is saturated, Postgres can
+    // take longer than that to fork a backend, which surfaces as P1001 "Can't reach database
+    // server" even though the server is up. A wider deterministic window absorbs those stalls.
+    if (!u.searchParams.has('connect_timeout')) {
+      u.searchParams.set('connect_timeout', '30');
     }
     return u.toString();
   } catch {
